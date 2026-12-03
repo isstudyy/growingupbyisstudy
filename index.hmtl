@@ -1,0 +1,1567 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>growing up by isstudy</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        pastel: {
+                            pink: '#ffd1dc',
+                            lavender: '#e6e6fa',
+                            cream: '#fdfbf7',
+                            mint: '#d4edda',
+                            peach: '#ffe5b4',
+                            purple: '#b19cd9',
+                            rose: '#ffb6c1',
+                            softgray: '#f7f5f0',
+                            cardbg: '#ffffff',
+                            darktext: '#4a404a',
+                            subtext: '#8c7b8c',
+                            border: '#f0e6ec'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome for cute icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fdfbf7;
+            color: #4a404a;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #fdfbf7;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #e6e6fa;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #b19cd9;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col md:flex-row antialiased">
+
+    <!-- APP ROOT CONTAINER -->
+    <div id="app" class="flex-1 flex flex-col md:flex-row min-h-screen w-full"></div>
+
+    <!-- MAIN JAVASCRIPT APPLICATION LOGIC -->
+    <script>
+        // Default initial empty state structure
+        const defaultState = {
+            profile: null, // { name, goal, course, exams: [], primaryExamIndex, nextExamDate }
+            simulados: [], // [{ id, name, institution, vestibular, date, timeUsed, totalQuestions, areas: {Matematica: q}, result: {acertos, erros, anuladas, naoRespondidas, chutadas, nota, obs} }]
+            questions: [], // [{ id, num, area, materia, conteudo, status, myAnswer, correctAnswer, difficulty, errorReasons, note, correctConcept, actionPlan, favorite, tags, source, solved, reviewDate }]
+            knowledge: {}, // { [materia]: { [conteudo]: level (0-4) } }
+            studyPlan: [], // [{ id, day, task, completed, type }]
+            journal: [], // [{ id, date, hours, questionsCount, productivity, notes, learned }]
+            goals: {
+                questionsPerWeek: 150,
+                simuladosPerMonth: 3,
+                targetAccuracy: 70,
+                topicsToReview: 5,
+                targetScore: 850,
+                studyHours: 20
+            },
+            settings: {
+                theme: 'light',
+                fontSize: 'normal'
+            },
+            activeTab: 'overview'
+        };
+
+        let state = loadState();
+
+        function loadState() {
+            try {
+                const saved = localStorage.getItem('growing_up_by_isstudy_state');
+                if (saved) {
+                    return JSON.parse(saved);
+                }
+            } catch (e) {
+                console.error("Failed to load state", e);
+            }
+            return JSON.parse(JSON.stringify(defaultState));
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem('growing_up_by_isstudy_state', JSON.stringify(state));
+            } catch (e) {
+                console.error("Failed to save state", e);
+            }
+            render();
+        }
+
+        function resetAccountData() {
+            if (confirm("Tem certeza que deseja apagar todos os dados e reiniciar o aplicativo? Esta ação não pode ser desfeita.")) {
+                localStorage.removeItem('growing_up_by_isstudy_state');
+                state = JSON.parse(JSON.stringify(defaultState));
+                saveState();
+            }
+        }
+
+        function exportData() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state, null, 2));
+            const dlAnchor = document.createElement('a');
+            dlAnchor.setAttribute("href", dataStr);
+            dlAnchor.setAttribute("download", `growing_up_backup_${new Date().toISOString().slice(0,10)}.json`);
+            document.body.appendChild(dlAnchor);
+            dlAnchor.click();
+            dlAnchor.remove();
+        }
+
+        function importData(event) {
+            const fileReader = new FileReader();
+            if (event.target.files[0]) {
+                fileReader.readAsText(event.target.files[0], "UTF-8");
+                fileReader.onload = event => {
+                    try {
+                        const parsed = JSON.parse(event.target.result);
+                        state = parsed;
+                        saveState();
+                        showToast("Dados importados com sucesso!");
+                    } catch (e) {
+                        showToast("Erro ao importar arquivo JSON.", "error");
+                    }
+                };
+            }
+        }
+
+        let toastMessage = null;
+        let toastType = 'success';
+        function showToast(msg, type='success') {
+            toastMessage = msg;
+            toastType = type;
+            render();
+            setTimeout(() => {
+                toastMessage = null;
+                render();
+            }, 3500);
+        }
+
+        // Navigation items definition
+        const navItems = [
+            { id: 'overview', label: 'Visão geral', icon: 'fa-home' },
+            { id: 'simulados', label: 'Simulados', icon: 'fa-file-lines' },
+            { id: 'errors', label: 'Caderno de erros', icon: 'fa-book-skull' },
+            { id: 'knowledge', label: 'Meu conhecimento', icon: 'fa-brain' },
+            { id: 'priorities', label: 'Prioridades', icon: 'fa-bullseye' },
+            { id: 'review', label: 'Revisar', icon: 'fa-rotate' },
+            { id: 'questions', label: 'Questões', icon: 'fa-clipboard-question' },
+            { id: 'evolution', label: 'Evolução', icon: 'fa-chart-line' },
+            { id: 'plan', label: 'Plano', icon: 'fa-list-check' },
+            { id: 'calendar', label: 'Calendário', icon: 'fa-calendar-days' },
+            { id: 'journal', label: 'Diário', icon: 'fa-book-open' },
+            { id: 'goals', label: 'Metas', icon: 'fa-trophy' },
+            { id: 'settings', label: 'Configurações', icon: 'fa-gear' }
+        ];
+
+        // Active modal helper
+        let currentModal = null;
+        let modalData = null;
+
+        function openModal(modalName, data = null) {
+            currentModal = modalName;
+            modalData = data;
+            render();
+        }
+
+        function closeModal() {
+            currentModal = null;
+            modalData = null;
+            render();
+        }
+
+        // Main Render Dispatcher
+        function render() {
+            const app = document.getElementById('app');
+            if (!app) return;
+
+            let html = '';
+
+            // Toast notification banner
+            if (toastMessage) {
+                html += `
+                    <div class="fixed top-5 right-5 z-50 bg-white border border-pastel-pink shadow-lg rounded-2xl px-5 py-3 flex items-center space-x-3 transition transform animate-bounce">
+                        <i class="fa-solid ${toastType === 'error' ? 'fa-circle-exclamation text-rose-400' : 'fa-circle-check text-emerald-400'} text-lg"></i>
+                        <span class="text-sm font-medium text-pastel-darktext">${toastMessage}</span>
+                    </div>
+                `;
+            }
+
+            // If profile is not configured, show onboarding wizard
+            if (!state.profile) {
+                html += renderOnboarding();
+            } else {
+                // Render main layout with sidebar and main content
+                html += `
+                    <!-- SIDEBAR DESKTOP -->
+                    <aside class="hidden md:flex flex-col w-64 bg-white border-r border-pastel-border p-6 shadow-sm shrink-0">
+                        <div class="flex items-center space-x-3 mb-8">
+                            <div class="w-10 h-10 rounded-2xl bg-pastel-pink flex items-center justify-center text-pastel-darktext shadow-sm">
+                                <i class="fa-solid fa-seedling text-lg"></i>
+                            </div>
+                            <div>
+                                <h1 class="font-bold text-base text-pastel-darktext leading-tight">growing up</h1>
+                                <span class="text-xs text-pastel-subtext font-medium">by isstudy</span>
+                            </div>
+                        </div>
+
+                        <nav class="flex-1 space-y-1 overflow-y-auto pr-1">
+                            ${navItems.map(item => `
+                                <button onclick="state.activeTab = '${item.id}'; render();" class="w-full flex items-center space-x-3 px-4 py-2.5 rounded-xl text-sm font-medium transition ${state.activeTab === item.id ? 'bg-pastel-pink text-pastel-darktext shadow-sm font-semibold' : 'text-pastel-subtext hover:bg-pastel-cream hover:text-pastel-darktext'}">
+                                    <i class="fa-solid ${item.icon} w-5 text-center"></i>
+                                    <span>${item.label}</span>
+                                </button>
+                            `).join('')}
+                        </nav>
+
+                        <div class="pt-4 border-t border-pastel-border mt-4">
+                            <div class="bg-pastel-lavender/30 rounded-2xl p-4 text-center">
+                                <p class="text-xs font-semibold text-pastel-darktext">${state.profile.name}</p>
+                                <p class="text-[11px] text-pastel-subtext truncate mt-0.5">${state.profile.course || 'Estudante'}</p>
+                                <button onclick="state.activeTab='settings'; render();" class="mt-2 text-[11px] text-pastel-purple font-medium hover:underline">Editar perfil</button>
+                            </div>
+                        </div>
+                    </aside>
+
+                    <!-- MOBILE BOTTOM / TOP NAV -->
+                    <div class="md:hidden flex flex-col w-full bg-white border-b border-pastel-border px-4 py-3 sticky top-0 z-40">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-8 h-8 rounded-xl bg-pastel-pink flex items-center justify-center text-pastel-darktext">
+                                    <i class="fa-solid fa-seedling text-sm"></i>
+                                </div>
+                                <span class="font-bold text-sm text-pastel-darktext">growing up</span>
+                            </div>
+                            <button onclick="openModal('mobile_menu')" class="w-9 h-9 rounded-xl bg-pastel-cream flex items-center justify-center text-pastel-darktext">
+                                <i class="fa-solid fa-bars"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- MAIN CONTENT AREA -->
+                    <main class="flex-1 flex flex-col min-w-0 bg-pastel-cream overflow-y-auto">
+                        <div class="max-w-7xl w-full mx-auto p-4 sm:p-8 flex-1">
+                            ${renderActiveTabContent()}
+                        </div>
+                    </main>
+                `;
+            }
+
+            // Render active modal if any
+            if (currentModal) {
+                html += renderModalContent();
+            }
+
+            app.innerHTML = html;
+        }
+
+        // ==========================================
+        // 1. ONBOARDING WIZARD
+        // ==========================================
+        let onboardingStep = 1;
+        let tempProfile = {
+            name: '',
+            goal: 'Vestibular',
+            course: '',
+            exams: ['ENEM'],
+            customExamInput: '',
+            nextExamDate: ''
+        };
+
+        function renderOnboarding() {
+            return `
+                <div class="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-pastel-pink/20 via-pastel-lavender/20 to-pastel-cream p-4">
+                    <div class="max-w-lg w-full bg-white rounded-3xl p-8 shadow-xl border border-pastel-border">
+                        <div class="text-center mb-8">
+                            <div class="w-16 h-16 bg-pastel-pink rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext shadow-sm mb-4">
+                                <i class="fa-solid fa-seedling text-2xl"></i>
+                            </div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Vamos configurar seu espaço de estudos.</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Passo ${onboardingStep} de 5</p>
+                        </div>
+
+                        ${onboardingStep === 1 ? `
+                            <div class="space-y-4">
+                                <label class="block text-sm font-semibold text-pastel-darktext">Qual é o seu nome?</label>
+                                <input type="text" id="onb_name" value="${tempProfile.name}" placeholder="Ex: Maria Luiza" class="w-full px-4 py-3 rounded-2xl border border-pastel-border focus:outline-none focus:border-pastel-purple text-sm bg-pastel-softgray">
+                                <button onclick="nextOnboardingStep(1)" class="w-full mt-4 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold rounded-2xl shadow-sm transition">Continuar</button>
+                            </div>
+                        ` : ''}
+
+                        ${onboardingStep === 2 ? `
+                            <div class="space-y-4">
+                                <label class="block text-sm font-semibold text-pastel-darktext">Qual é o seu objetivo?</label>
+                                <div class="grid grid-cols-2 gap-3">
+                                    ${['Vestibular', 'ENEM', 'Faculdade específica', 'Concurso', 'Outro'].map(g => `
+                                        <button onclick="tempProfile.goal='${g}'; render();" class="p-3.5 rounded-2xl border text-sm font-medium transition text-left ${tempProfile.goal === g ? 'border-pastel-purple bg-pastel-lavender/50 text-pastel-darktext font-semibold' : 'border-pastel-border bg-pastel-softgray text-pastel-subtext hover:border-pastel-purple'}">
+                                            ${g}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                                <label class="block text-sm font-semibold text-pastel-darktext mt-4">Qual curso você pretende fazer?</label>
+                                <input type="text" id="onb_course" value="${tempProfile.course}" placeholder="Ex: Medicina, Direito, Engenharia..." class="w-full px-4 py-3 rounded-2xl border border-pastel-border focus:outline-none focus:border-pastel-purple text-sm bg-pastel-softgray">
+                                <div class="flex space-x-3 mt-6">
+                                    <button onclick="onboardingStep=1; render();" class="w-1/3 py-3 bg-pastel-softgray hover:bg-pastel-border text-pastel-darktext font-semibold rounded-2xl transition">Voltar</button>
+                                    <button onclick="nextOnboardingStep(2)" class="w-2/3 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold rounded-2xl shadow-sm transition">Continuar</button>
+                                </div>
+                            </div>
+                        ` : ''}
+
+                        ${onboardingStep === 3 ? `
+                            <div class="space-y-4">
+                                <label class="block text-sm font-semibold text-pastel-darktext">Quais provas você está preparando?</label>
+                                <div class="flex flex-wrap gap-2 mb-3">
+                                    ${['ENEM', 'Fuvest', 'Vunesp', 'Unicamp', 'UFMG', 'UFRGS', 'UFU', 'Einstein'].map(exam => `
+                                        <button onclick="toggleExamSelection('${exam}')" class="px-4 py-2 rounded-xl text-xs font-medium border transition ${tempProfile.exams.includes(exam) ? 'bg-pastel-purple text-white border-pastel-purple font-semibold' : 'bg-pastel-softgray border-pastel-border text-pastel-subtext hover:border-pastel-purple'}">
+                                            ${exam} ${tempProfile.exams.includes(exam) ? '<i class="fa-solid fa-check ml-1"></i>' : ''}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                                <div class="flex space-x-2">
+                                    <input type="text" id="onb_custom_exam" placeholder="Adicionar outra prova..." class="flex-1 px-4 py-2.5 rounded-2xl border border-pastel-border text-sm bg-pastel-softgray">
+                                    <button onclick="addCustomExam()" class="px-4 py-2.5 bg-pastel-lavender rounded-2xl text-xs font-semibold text-pastel-darktext hover:bg-pastel-purple hover:text-white transition">Adicionar</button>
+                                </div>
+                                <p class="text-xs text-pastel-subtext mt-1">Selecionadas: ${tempProfile.exams.join(', ') || 'Nenhuma'}</p>
+                                <div class="flex space-x-3 mt-6">
+                                    <button onclick="onboardingStep=2; render();" class="w-1/3 py-3 bg-pastel-softgray hover:bg-pastel-border text-pastel-darktext font-semibold rounded-2xl transition">Voltar</button>
+                                    <button onclick="nextOnboardingStep(3)" class="w-2/3 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold rounded-2xl shadow-sm transition">Continuar</button>
+                                </div>
+                            </div>
+                        ` : ''}
+
+                        ${onboardingStep === 4 ? `
+                            <div class="space-y-4">
+                                <label class="block text-sm font-semibold text-pastel-darktext">Quando será sua próxima prova principal?</label>
+                                <input type="date" id="onb_date" value="${tempProfile.nextExamDate}" class="w-full px-4 py-3 rounded-2xl border border-pastel-border focus:outline-none focus:border-pastel-purple text-sm bg-pastel-softgray">
+                                <div class="flex space-x-3 mt-6">
+                                    <button onclick="onboardingStep=3; render();" class="w-1/3 py-3 bg-pastel-softgray hover:bg-pastel-border text-pastel-darktext font-semibold rounded-2xl transition">Voltar</button>
+                                    <button onclick="nextOnboardingStep(4)" class="w-2/3 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold rounded-2xl shadow-sm transition">Continuar</button>
+                                </div>
+                            </div>
+                        ` : ''}
+
+                        ${onboardingStep === 5 ? `
+                            <div class="space-y-6 text-center">
+                                <div class="bg-pastel-lavender/30 p-6 rounded-3xl border border-pastel-border">
+                                    <h3 class="font-bold text-lg text-pastel-darktext">Tudo pronto, ${tempProfile.name}!</h3>
+                                    <p class="text-xs text-pastel-subtext mt-2">Agora vamos construir seu painel personalizado com base nos seus resultados reais.</p>
+                                    <div class="mt-4 text-left space-y-1 text-xs text-pastel-darktext bg-white p-4 rounded-2xl border border-pastel-border">
+                                        <p><b>Objetivo:</b> ${tempProfile.goal} (${tempProfile.course || 'Não informado'})</p>
+                                        <p><b>Provas:</b> ${tempProfile.exams.join(', ')}</p>
+                                        <p><b>Próxima prova:</b> ${tempProfile.nextExamDate ? new Date(tempProfile.nextExamDate).toLocaleDateString('pt-BR') : 'Não informada'}</p>
+                                    </div>
+                                </div>
+                                <div class="flex space-x-3">
+                                    <button onclick="onboardingStep=4; render();" class="w-1/3 py-3 bg-pastel-softgray hover:bg-pastel-border text-pastel-darktext font-semibold rounded-2xl transition">Voltar</button>
+                                    <button onclick="finishOnboarding()" class="w-2/3 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold rounded-2xl shadow-sm transition">Construir meu painel</button>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        function toggleExamSelection(exam) {
+            if (tempProfile.exams.includes(exam)) {
+                if (tempProfile.exams.length > 1) {
+                    tempProfile.exams = tempProfile.exams.filter(e => e !== exam);
+                }
+            } else {
+                tempProfile.exams.push(exam);
+            }
+            render();
+        }
+
+        function addCustomExam() {
+            const input = document.getElementById('onb_custom_exam');
+            if (input && input.value.trim()) {
+                const val = input.value.trim();
+                if (!tempProfile.exams.includes(val)) {
+                    tempProfile.exams.push(val);
+                    input.value = '';
+                    render();
+                }
+            }
+        }
+
+        function nextOnboardingStep(step) {
+            if (step === 1) {
+                const nameInput = document.getElementById('onb_name');
+                if (!nameInput.value.trim()) {
+                    showToast("Por favor, digite seu nome.", "error");
+                    return;
+                }
+                tempProfile.name = nameInput.value.trim();
+                onboardingStep = 2;
+            } else if (step === 2) {
+                const courseInput = document.getElementById('onb_course');
+                tempProfile.course = courseInput ? courseInput.value.trim() : '';
+                onboardingStep = 3;
+            } else if (step === 3) {
+                if (tempProfile.exams.length === 0) {
+                    showToast("Selecione pelo menos uma prova.", "error");
+                    return;
+                }
+                onboardingStep = 4;
+            } else if (step === 4) {
+                const dateInput = document.getElementById('onb_date');
+                tempProfile.nextExamDate = dateInput ? dateInput.value : '';
+                onboardingStep = 5;
+            }
+            render();
+        }
+
+        function finishOnboarding() {
+            state.profile = JSON.parse(JSON.stringify(tempProfile));
+            saveState();
+            showToast("Painel construído com sucesso! Bem-vindo(a).");
+        }
+
+
+        // ==========================================
+        // ROUTER / TAB CONTENT RENDERER
+        // ==========================================
+        function renderActiveTabContent() {
+            switch (state.activeTab) {
+                case 'overview': return renderOverviewTab();
+                case 'simulados': return renderSimuladosTab();
+                case 'errors': return renderErrorsTab();
+                case 'knowledge': return renderKnowledgeTab();
+                case 'priorities': return renderPrioritiesTab();
+                case 'review': return renderReviewTab();
+                case 'questions': return renderQuestionsTab();
+                case 'evolution': return renderEvolutionTab();
+                case 'plan': return renderPlanTab();
+                case 'calendar': return renderCalendarTab();
+                case 'journal': return renderJournalTab();
+                case 'goals': return renderGoalsTab();
+                case 'settings': return renderSettingsTab();
+                default: return renderOverviewTab();
+            }
+        }
+
+
+        // ==========================================
+        // 1. VISÃO GERAL (DASHBOARD)
+        // ==========================================
+        function renderOverviewTab() {
+            const hasData = state.simulados.length > 0 || state.questions.length > 0;
+            
+            let totalSimulados = state.simulados.length;
+            let totalQuestions = state.questions.length;
+            let certas = state.questions.filter(q => q.status === 'acertei' || q.status === 'chutei_acertei').length;
+            let erradas = state.questions.filter(q => q.status === 'errei' || q.status === 'chutei_errei').length;
+            let percentAcerto = totalQuestions > 0 ? Math.round((certas / totalQuestions) * 100) : 0;
+            
+            let revisadosCount = Object.values(state.knowledge).reduce((acc, mat) => acc + Object.values(mat).filter(lvl => lvl >= 3).length, 0);
+            let pendentesCount = Object.values(state.knowledge).reduce((acc, mat) => acc + Object.values(mat).filter(lvl => lvl < 3).length, 0);
+            let questoesParaRevisar = state.questions.filter(q => q.status === 'errei' || q.status === 'chutei_errei').length;
+
+            // Countdown calculation
+            let daysRemaining = null;
+            if (state.profile.nextExamDate) {
+                const diffTime = new Date(state.profile.nextExamDate) - new Date();
+                daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            }
+
+            return `
+                <div class="space-y-6">
+                    <!-- Top Greeting & Countdown -->
+                    <div class="flex flex-col md:flex-row md:items-center justify-between bg-white rounded-3xl p-6 border border-pastel-border shadow-sm gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Olá, ${state.profile.name}! 👋</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Aqui está o diagnóstico atualizado da sua preparação para ${state.profile.exams.join(', ') || state.profile.goal}.</p>
+                        </div>
+                        ${daysRemaining !== null && daysRemaining >= 0 ? `
+                            <div class="bg-pastel-pink/30 border border-pastel-pink rounded-2xl p-4 flex items-center space-x-4">
+                                <div class="w-10 h-10 rounded-xl bg-pastel-pink flex items-center justify-center text-pastel-darktext">
+                                    <i class="fa-solid fa-hourglass-half"></i>
+                                </div>
+                                <div>
+                                    <p class="text-xs font-semibold text-pastel-darktext">Faltam ${daysRemaining} dias</p>
+                                    <p class="text-[11px] text-pastel-subtext">para a prova (${new Date(state.profile.nextExamDate).toLocaleDateString('pt-BR')})</p>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+
+                    <!-- Summary Cards Grid -->
+                    <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-white p-5 rounded-3xl border border-pastel-border shadow-sm">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-semibold text-pastel-subtext">Simulados Realizados</span>
+                                <div class="w-8 h-8 rounded-xl bg-pastel-pink/40 flex items-center justify-center text-pastel-darktext text-xs"><i class="fa-solid fa-file-lines"></i></div>
+                            </div>
+                            <h3 class="text-2xl font-bold text-pastel-darktext">${totalSimulados}</h3>
+                        </div>
+                        <div class="bg-white p-5 rounded-3xl border border-pastel-border shadow-sm">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-semibold text-pastel-subtext">Questões Respondidas</span>
+                                <div class="w-8 h-8 rounded-xl bg-pastel-lavender/60 flex items-center justify-center text-pastel-darktext text-xs"><i class="fa-solid fa-clipboard-question"></i></div>
+                            </div>
+                            <h3 class="text-2xl font-bold text-pastel-darktext">${totalQuestions}</h3>
+                        </div>
+                        <div class="bg-white p-5 rounded-3xl border border-pastel-border shadow-sm">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-semibold text-pastel-subtext">% Geral de Acertos</span>
+                                <div class="w-8 h-8 rounded-xl bg-pastel-mint flex items-center justify-center text-pastel-darktext text-xs"><i class="fa-solid fa-percent"></i></div>
+                            </div>
+                            <h3 class="text-2xl font-bold text-pastel-darktext">${percentAcerto}%</h3>
+                        </div>
+                        <div class="bg-white p-5 rounded-3xl border border-pastel-border shadow-sm">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xs font-semibold text-pastel-subtext">Questões para Revisar</span>
+                                <div class="w-8 h-8 rounded-xl bg-pastel-peach flex items-center justify-center text-pastel-darktext text-xs"><i class="fa-solid fa-rotate-right"></i></div>
+                            </div>
+                            <h3 class="text-2xl font-bold text-pastel-darktext">${questoesParaRevisar}</h3>
+                        </div>
+                    </div>
+
+                    <!-- Secondary Stats / Empty State Handling -->
+                    ${!hasData ? `
+                        <div class="bg-white rounded-3xl p-10 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-seedling"></i>
+                            </div>
+                            <h3 class="text-lg font-bold text-pastel-darktext">Você ainda não possui dados suficientes para gerar seu diagnóstico.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-md mx-auto mt-2">Comece registrando seu primeiro simulado ou adicionando questões para ativar todas as análises inteligentes de desempenho.</p>
+                            <div class="mt-6 flex flex-wrap justify-center gap-3">
+                                <button onclick="state.activeTab='simulados'; render();" class="px-6 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition">
+                                    <i class="fa-solid fa-plus mr-2"></i> Registrar primeiro simulado
+                                </button>
+                                <button onclick="state.activeTab='questions'; render();" class="px-6 py-3 bg-pastel-lavender hover:bg-pastel-purple hover:text-white text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition">
+                                    <i class="fa-solid fa-plus mr-2"></i> Adicionar questões
+                                </button>
+                            </div>
+                        </div>
+                    ` : `
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="bg-white p-6 rounded-3xl border border-pastel-border shadow-sm flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs font-semibold text-pastel-subtext">Conteúdos Revisados (Nível 3+)</span>
+                                    <h4 class="text-xl font-bold text-pastel-darktext mt-1">${revisadosCount}</h4>
+                                </div>
+                                <div class="w-10 h-10 rounded-2xl bg-pastel-mint flex items-center justify-center text-pastel-darktext">
+                                    <i class="fa-solid fa-check text-sm"></i>
+                                </div>
+                            </div>
+                            <div class="bg-white p-6 rounded-3xl border border-pastel-border shadow-sm flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs font-semibold text-pastel-subtext">Conteúdos Pendentes</span>
+                                    <h4 class="text-xl font-bold text-pastel-darktext mt-1">${pendentesCount}</h4>
+                                </div>
+                                <div class="w-10 h-10 rounded-2xl bg-pastel-peach flex items-center justify-center text-pastel-darktext">
+                                    <i class="fa-solid fa-clock text-sm"></i>
+                                </div>
+                            </div>
+                            <div class="bg-white p-6 rounded-3xl border border-pastel-border shadow-sm flex items-center justify-between">
+                                <div>
+                                    <span class="text-xs font-semibold text-pastel-subtext">Caderno de Erros Ativo</span>
+                                    <h4 class="text-xl font-bold text-pastel-darktext mt-1">${erradas} questões</h4>
+                                </div>
+                                <div class="w-10 h-10 rounded-2xl bg-pastel-pink flex items-center justify-center text-pastel-darktext">
+                                    <i class="fa-solid fa-book-skull text-sm"></i>
+                                </div>
+                            </div>
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 2. SIMULADOS
+        // ==========================================
+        function renderSimuladosTab() {
+            return `
+                <div class="space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Simulados</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Gerencie suas provas e registre o desempenho por blocos ou simulados completos.</p>
+                        </div>
+                        <button onclick="openModal('create_simulado')" class="px-5 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Novo simulado</span>
+                        </button>
+                    </div>
+
+                    ${state.simulados.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-file-lines"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Você ainda não registrou nenhum simulado.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Cadastre seus simulados para acompanhar sua evolução temporal e nota estimada.</p>
+                            <button onclick="openModal('create_simulado')" class="mt-6 px-6 py-2.5 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition">Registrar primeiro simulado</button>
+                        </div>
+                    ` : `
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            ${state.simulados.map(sim => {
+                                const acertos = sim.result ? sim.result.acertos : 0;
+                                const total = sim.totalQuestions || 1;
+                                const pct = Math.round((acertos / total) * 100);
+                                return `
+                                    <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-4">
+                                        <div class="flex items-start justify-between">
+                                            <div>
+                                                <span class="px-3 py-1 bg-pastel-lavender/50 text-pastel-darktext font-semibold text-[10px] rounded-xl">${sim.vestibular}</span>
+                                                <h3 class="font-bold text-base text-pastel-darktext mt-2">${sim.name}</h3>
+                                                <p class="text-xs text-pastel-subtext">${sim.institution} • ${sim.date ? new Date(sim.date).toLocaleDateString('pt-BR') : 'Data não informada'}</p>
+                                            </div>
+                                            <button onclick="deleteSimulado('${sim.id}')" class="text-pastel-subtext hover:text-rose-400 p-2"><i class="fa-solid fa-trash text-xs"></i></button>
+                                        </div>
+
+                                        <div class="grid grid-cols-3 gap-2 bg-pastel-softgray p-3 rounded-2xl text-center">
+                                            <div>
+                                                <span class="text-[10px] font-semibold text-pastel-subtext">Questões</span>
+                                                <p class="font-bold text-xs text-pastel-darktext mt-0.5">${sim.totalQuestions}</p>
+                                            </div>
+                                            <div>
+                                                <span class="text-[10px] font-semibold text-pastel-subtext">Acertos</span>
+                                                <p class="font-bold text-xs text-pastel-darktext mt-0.5">${sim.result ? sim.result.acertos : '-'}</p>
+                                            </div>
+                                            <div>
+                                                <span class="text-[10px] font-semibold text-pastel-subtext">Aproveitamento</span>
+                                                <p class="font-bold text-xs text-pastel-darktext mt-0.5">${sim.result ? pct + '%' : '-'}</p>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex items-center space-x-2 pt-2">
+                                            <button onclick="openModal('simulado_result', '${sim.id}')" class="flex-1 py-2.5 bg-pastel-pink/40 hover:bg-pastel-pink text-pastel-darktext font-semibold text-xs rounded-xl transition">
+                                                ${sim.result ? 'Editar Resultado' : 'Registrar Resultado'}
+                                            </button>
+                                            <button onclick="openModal('simulado_report', '${sim.id}')" class="px-4 py-2.5 bg-pastel-lavender/40 hover:bg-pastel-lavender text-pastel-darktext font-semibold text-xs rounded-xl transition">
+                                                Diagnóstico
+                                            </button>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function deleteSimulado(id) {
+            if (confirm("Deseja realmente excluir este simulado?")) {
+                state.simulados = state.simulados.filter(s => s.id !== id);
+                saveState();
+                showToast("Simulado excluído.");
+            }
+        }
+
+
+        // ==========================================
+        // 3. CADERNO DE ERROS
+        // ==========================================
+        function renderErrorsTab() {
+            const errorQuestions = state.questions.filter(q => q.status === 'errei' || q.status === 'chutei_errei');
+
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Caderno de Erros</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Reúna todas as questões erradas, analise os motivos e realize a correção ativa.</p>
+                    </div>
+
+                    ${errorQuestions.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-mint rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-check"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Nenhum erro registrado no momento.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Quando você registrar questões incorretas, elas aparecerão aqui para revisão guiada e active recall.</p>
+                        </div>
+                    ` : `
+                        <div class="space-y-4">
+                            ${errorQuestions.map(q => `
+                                <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-3">
+                                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div class="flex items-center space-x-2">
+                                            <span class="px-3 py-1 bg-pastel-pink text-pastel-darktext font-semibold text-[10px] rounded-xl">${q.materia || 'Matéria geral'}</span>
+                                            <span class="text-xs font-bold text-pastel-darktext">Questão #${q.num}</span>
+                                            <span class="text-[11px] text-pastel-subtext">• ${q.conteúdo || q.conteudo || 'Conteúdo não especificado'}</span>
+                                        </div>
+                                        <div class="flex items-center space-x-2">
+                                            <span class="px-2.5 py-1 bg-pastel-peach text-pastel-darktext text-[10px] font-semibold rounded-lg">Dificuldade: ${q.difficulty}</span>
+                                            <button onclick="openModal('active_correction', '${q.id}')" class="px-3 py-1 bg-pastel-lavender hover:bg-pastel-purple hover:text-white text-pastel-darktext text-xs font-semibold rounded-xl transition">
+                                                Correção Ativa
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="bg-pastel-softgray p-4 rounded-2xl text-xs space-y-1">
+                                        <p><b>Motivo(s) do erro:</b> ${Array.isArray(q.errorReasons) ? q.errorReasons.join(', ') : (q.errorReasons || 'Não informado')}</p>
+                                        ${q.correctConcept ? `<p><b>O que deveria ter entendido:</b> ${q.correctConcept}</p>` : ''}
+                                        ${q.actionPlan ? `<p><b>Plano de ação:</b> ${q.actionPlan}</p>` : ''}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 4. MEU CONHECIMENTO
+        // ==========================================
+        function renderKnowledgeTab() {
+            const materias = Object.keys(state.knowledge);
+
+            return `
+                <div class="space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Meu Conhecimento</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Mapa de conteúdos organizados por nível de domínio (0 a 4).</p>
+                        </div>
+                        <button onclick="openModal('add_materia')" class="px-5 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Adicionar Matéria/Conteúdo</span>
+                        </button>
+                    </div>
+
+                    ${materias.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-brain"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Nenhum conteúdo cadastrado ainda.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Adicione suas matérias e conteúdos para acompanhar seu nível de domínio gradualmente.</p>
+                            <button onclick="openModal('add_materia')" class="mt-6 px-6 py-2.5 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition">Adicionar primeira matéria</button>
+                        </div>
+                    ` : `
+                        <div class="space-y-6">
+                            ${materias.map(mat => {
+                                const conteudos = state.knowledge[mat];
+                                return `
+                                    <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-4">
+                                        <div class="flex items-center justify-between">
+                                            <h3 class="font-bold text-base text-pastel-darktext">${mat}</h3>
+                                            <button onclick="openModal('add_conteudo', '${mat}')" class="px-3 py-1.5 bg-pastel-softgray hover:bg-pastel-border text-pastel-darktext text-xs font-semibold rounded-xl transition">
+                                                + Conteúdo
+                                            </button>
+                                        </div>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                            ${Object.keys(conteudos).length === 0 ? '<p class="text-xs text-pastel-subitalic">Nenhum conteúdo nesta matéria.</p>' : ''}
+                                            ${Object.entries(conteudos).map(([cont, lvl]) => {
+                                                let badgeColor = 'bg-pastel-peach/50 text-pastel-darktext';
+                                                let descLvl = '0-1: Difícil';
+                                                if (lvl === 2) { descLvl = '2: Parcial'; badgeColor = 'bg-pastel-peach text-pastel-darktext'; }
+                                                else if (lvl === 3) { descLvl = '3: Consigo resolver'; badgeColor = 'bg-pastel-lavender text-pastel-darktext'; }
+                                                else if (lvl === 4) { descLvl = '4: Domino'; badgeColor = 'bg-pastel-mint text-pastel-darktext'; }
+
+                                                return `
+                                                    <div class="bg-pastel-softgray p-3.5 rounded-2xl flex items-center justify-between">
+                                                        <div>
+                                                            <p class="text-xs font-semibold text-pastel-darktext">${cont}</p>
+                                                            <span class="inline-block mt-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold ${badgeColor}">${descLvl}</span>
+                                                        </div>
+                                                        <select onchange="updateKnowledgeLevel('${mat}', '${cont}', this.value)" class="text-xs bg-white border border-pastel-border rounded-xl px-2 py-1 focus:outline-none">
+                                                            <option value="0" ${lvl===0?'selected':''}>0</option>
+                                                            <option value="1" ${lvl===1?'selected':''}>1</option>
+                                                            <option value="2" ${lvl===2?'selected':''}>2</option>
+                                                            <option value="3" ${lvl===3?'selected':''}>3</option>
+                                                            <option value="4" ${lvl===4?'selected':''}>4</option>
+                                                        </select>
+                                                    </div>
+                                                `;
+                                            }).join('')}
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function updateKnowledgeLevel(mat, cont, val) {
+            state.knowledge[mat][cont] = parseInt(val);
+            saveState();
+            showToast("Nível de domínio atualizado!");
+        }
+
+
+        // ==========================================
+        // 5. PRIORIDADES
+        // ==========================================
+        function renderPrioritiesTab() {
+            const errorQuestions = state.questions.filter(q => q.status === 'errei' || q.status === 'chutei_errei');
+
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Prioridades</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Análise inteligente dos conteúdos que exigem sua atenção imediata com base nos seus erros.</p>
+                    </div>
+
+                    ${errorQuestions.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-bullseye"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Sem dados suficientes para definir prioridades.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Registre seus simulados e corrija questões para que o sistema identifique seus pontos mais críticos.</p>
+                        </div>
+                    ` : `
+                        <div class="space-y-4">
+                            <div class="bg-white p-6 rounded-3xl border border-pastel-border shadow-sm flex items-start space-x-4">
+                                <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-500 flex items-center justify-center shrink-0">
+                                    <i class="fa-solid fa-triangle-exclamation"></i>
+                                </div>
+                                <div>
+                                    <span class="px-2.5 py-1 bg-rose-100 text-rose-600 text-[10px] font-bold rounded-lg">PRIORIDADE ALTA</span>
+                                    <h4 class="font-bold text-sm text-pastel-darktext mt-1">Questões incorretas acumuladas (${errorQuestions.length})</h4>
+                                    <p class="text-xs text-pastel-subtext mt-1">O sistema detectou que você possui erros em matérias específicas. Recomendamos priorizar a revisão ativa desses tópicos no Caderno de Erros.</p>
+                                </div>
+                            </div>
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 6. REVISAR
+        // ==========================================
+        function renderReviewTab() {
+            const errorQuestions = state.questions.filter(q => q.status === 'errei' || q.status === 'chutei_errei');
+
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Revisar</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Sessões de active recall e repetição espaçada para fixação de conteúdos.</p>
+                    </div>
+
+                    ${errorQuestions.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-mint rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-rotate"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Nenhum item pendente de revisão.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Você está em dia com suas revisões. Quando errar questões, elas aparecerão aqui automaticamente.</p>
+                        </div>
+                    ` : `
+                        <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-4">
+                            <h3 class="font-bold text-base text-pastel-darktext">Sessão de Revisão Rápida</h3>
+                            <p class="text-xs text-pastel-subtext">Você tem ${errorQuestions.length} questões erradas prontas para revisão ativa.</p>
+                            <button onclick="openModal('active_correction', '${errorQuestions[0].id}')" class="px-6 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition">
+                                Iniciar revisão agora
+                            </button>
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 7. QUESTÕES (BANCO DE QUESTÕES)
+        // ==========================================
+        function renderQuestionsTab() {
+            return `
+                <div class="space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Banco de Questões</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Cadastre questões manualmente, adicione resoluções e etiquetas personalizadas.</p>
+                        </div>
+                        <button onclick="openModal('create_question')" class="px-5 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Adicionar questão</span>
+                        </button>
+                    </div>
+
+                    ${state.questions.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-clipboard-question"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Seu banco de questões está vazio.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Cadastre suas questões para começar a registrar seus acertos, erros e resoluções.</p>
+                            <button onclick="openModal('create_question')" class="mt-6 px-6 py-2.5 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition">Cadastrar primeira questão</button>
+                        </div>
+                    ` : `
+                        <div class="space-y-4">
+                            ${state.questions.map(q => `
+                                <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-3">
+                                    <div class="flex items-start justify-between">
+                                        <div>
+                                            <div class="flex items-center space-x-2">
+                                                <span class="px-3 py-1 bg-pastel-lavender/50 text-pastel-darktext font-semibold text-[10px] rounded-xl">${q.materia || 'Geral'}</span>
+                                                <span class="text-xs font-bold text-pastel-darktext">Questão #${q.num}</span>
+                                            </div>
+                                            <p class="text-xs text-pastel-subtext mt-1">Conteúdo: ${q.conteudo || 'Não informado'} • Dificuldade: ${q.difficulty}</p>
+                                        </div>
+                                        <button onclick="deleteQuestion('${q.id}')" class="text-pastel-subtext hover:text-rose-400 p-2"><i class="fa-solid fa-trash text-xs"></i></button>
+                                    </div>
+                                    <div class="bg-pastel-softgray p-3 rounded-2xl text-xs space-y-1">
+                                        <p><b>Status:</b> ${q.status}</p>
+                                        ${q.note ? `<p><b>Observação:</b> ${q.note}</p>` : ''}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function deleteQuestion(id) {
+            if (confirm("Excluir esta questão?")) {
+                state.questions = state.questions.filter(q => q.id !== id);
+                saveState();
+                showToast("Questão excluída.");
+            }
+        }
+
+
+        // ==========================================
+        // 8. EVOLUÇÃO
+        // ==========================================
+        function renderEvolutionTab() {
+            const hasData = state.simulados.length > 0 || state.questions.length > 0;
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Evolução</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Gráficos e estatísticas detalhadas sobre sua trajetória acadêmica.</p>
+                    </div>
+
+                    ${!hasData ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-chart-line"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Sem dados de evolução disponíveis.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Registre simulados e questões para visualizar seus gráficos de progresso ao longo do tempo.</p>
+                        </div>
+                    ` : `
+                        <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm">
+                            <h3 class="font-bold text-base text-pastel-darktext mb-2">Desempenho Geral</h3>
+                            <p class="text-xs text-pastel-subtext">Você possui ${state.simulados.length} simulados e ${state.questions.length} questões registradas.</p>
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 9. PLANO
+        // ==========================================
+        function renderPlanTab() {
+            return `
+                <div class="space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Plano de Estudo</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Organize suas tarefas semanais e metas diárias de estudo.</p>
+                        </div>
+                        <button onclick="openModal('create_plan_task')" class="px-5 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Adicionar Tarefa</span>
+                        </button>
+                    </div>
+
+                    ${state.studyPlan.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-list-check"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Nenhuma tarefa no seu plano de estudos.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Adicione tarefas diárias para estruturar sua rotina de estudos de forma organizada.</p>
+                        </div>
+                    ` : `
+                        <div class="space-y-3">
+                            ${state.studyPlan.map(task => `
+                                <div class="bg-white rounded-2xl p-4 border border-pastel-border shadow-sm flex items-center justify-between">
+                                    <div class="flex items-center space-x-3">
+                                        <input type="checkbox" ${task.completed ? 'checked' : ''} onchange="togglePlanTask('${task.id}')" class="w-4 h-4 accent-pastel-purple rounded">
+                                        <div>
+                                            <p class="text-xs font-bold text-pastel-darktext ${task.completed ? 'line-through opacity-60' : ''}">${task.task}</p>
+                                            <span class="text-[10px] text-pastel-subtext">${task.day}</span>
+                                        </div>
+                                    </div>
+                                    <button onclick="deletePlanTask('${task.id}')" class="text-pastel-subtext hover:text-rose-400 p-2"><i class="fa-solid fa-trash text-xs"></i></button>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function togglePlanTask(id) {
+            const task = state.studyPlan.find(t => t.id === id);
+            if (task) {
+                task.completed = !task.completed;
+                saveState();
+            }
+        }
+
+        function deletePlanTask(id) {
+            state.studyPlan = state.studyPlan.filter(t => t.id !== id);
+            saveState();
+            showToast("Tarefa removida.");
+        }
+
+
+        // ==========================================
+        // 10. CALENDÁRIO
+        // ==========================================
+        function renderCalendarTab() {
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Calendário</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Acompanhe simulados, prazos de provas e revisões agendadas.</p>
+                    </div>
+
+                    <div class="bg-white rounded-3xl p-8 border border-pastel-border shadow-sm text-center">
+                        <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                            <i class="fa-solid fa-calendar-days"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-pastel-darktext">Calendário mensal interativo</h3>
+                        <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Próxima prova cadastrada: ${state.profile.nextExamDate ? new Date(state.profile.nextExamDate).toLocaleDateString('pt-BR') : 'Nenhuma data de prova cadastrada.'}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 11. DIÁRIO
+        // ==========================================
+        function renderJournalTab() {
+            return `
+                <div class="space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-pastel-darktext">Diário de Estudos</h2>
+                            <p class="text-xs text-pastel-subtext mt-1">Registre suas horas de estudo, reflexões e produtividade diária.</p>
+                        </div>
+                        <button onclick="openModal('create_journal')" class="px-5 py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl shadow-sm transition flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>+ Registrar Diário</span>
+                        </button>
+                    </div>
+
+                    ${state.journal.length === 0 ? `
+                        <div class="bg-white rounded-3xl p-12 border border-pastel-border shadow-sm text-center">
+                            <div class="w-16 h-16 bg-pastel-lavender/50 rounded-3xl mx-auto flex items-center justify-center text-pastel-darktext text-xl mb-4">
+                                <i class="fa-solid fa-book-open"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-pastel-darktext">Nenhum registro no diário ainda.</h3>
+                            <p class="text-xs text-pastel-subtext max-w-sm mx-auto mt-1">Anote como foi seu dia de estudos e acompanhe sua consistência.</p>
+                        </div>
+                    ` : `
+                        <div class="space-y-4">
+                            ${state.journal.map(j => `
+                                <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-2">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-pastel-darktext">${j.date}</span>
+                                        <span class="text-xs text-pastel-subtext">${j.hours}h de estudo • Produtividade: ${j.productivity}</span>
+                                    </div>
+                                    <p class="text-xs text-pastel-darktext">${j.notes}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+
+        // ==========================================
+        // 12. METAS
+        // ==========================================
+        function renderGoalsTab() {
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Metas de Estudo</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Defina suas metas semanais e mensais de desempenho.</p>
+                    </div>
+
+                    <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Questões por semana</label>
+                                <input type="number" id="goal_qpw" value="${state.goals.questionsPerWeek}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgray">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Simulados por mês</label>
+                                <input type="number" id="goal_spm" value="${state.goals.simuladosPerMonth}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgray">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">% de acertos desejado</label>
+                                <input type="number" id="goal_ta" value="${state.goals.targetAccuracy}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgray">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Horas de estudo semanais</label>
+                                <input type="number" id="goal_sh" value="${state.goals.studyHours}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgray">
+                            </div>
+                        </div>
+                        <button onclick="saveGoals()" class="px-6 py-2.5 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-xl transition">Salvar Metas</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveGoals() {
+            state.goals.questionsPerWeek = parseInt(document.getElementById('goal_qpw').value) || 150;
+            state.goals.simuladosPerMonth = parseInt(document.getElementById('goal_spm').value) || 3;
+            state.goals.targetAccuracy = parseInt(document.getElementById('goal_ta').value) || 70;
+            state.goals.studyHours = parseInt(document.getElementById('goal_sh').value) || 20;
+            saveState();
+            showToast("Metas atualizadas com sucesso!");
+        }
+
+
+        // ==========================================
+        // 13. CONFIGURAÇÕES
+        // ==========================================
+        function renderSettingsTab() {
+            return `
+                <div class="space-y-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-pastel-darktext">Configurações</h2>
+                        <p class="text-xs text-pastel-subtext mt-1">Gerencie seu perfil, exporte dados ou reinicie sua conta.</p>
+                    </div>
+
+                    <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-4">
+                        <h3 class="font-bold text-sm text-pastel-darktext">Perfil do Estudante</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Nome</label>
+                                <input type="text" id="set_name" value="${state.profile.name}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgray">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Curso pretendido</label>
+                                <input type="text" id="set_course" value="${state.profile.course}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgray">
+                            </div>
+                        </div>
+                        <button onclick="saveProfileSettings()" class="px-6 py-2.5 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-xl transition">Salvar Alterações</button>
+                    </div>
+
+                    <div class="bg-white rounded-3xl p-6 border border-pastel-border shadow-sm space-y-4">
+                        <h3 class="font-bold text-sm text-pastel-darktext">Privacidade e Dados</h3>
+                        <p class="text-xs text-pastel-subtext">Seus dados pertencem a você. Você pode exportá-los em JSON ou reiniciar seu aplicativo a qualquer momento.</p>
+                        <div class="flex flex-wrap gap-3">
+                            <button onclick="exportData()" class="px-5 py-2.5 bg-pastel-lavender hover:bg-pastel-purple hover:text-white text-pastel-darktext font-semibold text-xs rounded-xl transition">Exportar meus dados</button>
+                            <label class="px-5 py-2.5 bg-pastel-softgray hover:bg-pastel-border text-pastel-darktext font-semibold text-xs rounded-xl transition cursor-pointer">
+                                Importar dados
+                                <input type="file" accept=".json" onchange="importData(event)" class="hidden">
+                            </label>
+                            <button onclick="resetAccountData()" class="px-5 py-2.5 bg-rose-100 hover:bg-rose-200 text-rose-600 font-semibold text-xs rounded-xl transition">Apagar todos os dados</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveProfileSettings() {
+            const nameInput = document.getElementById('set_name');
+            const courseInput = document.getElementById('set_course');
+            if (nameInput) state.profile.name = nameInput.value.trim();
+            if (courseInput) state.profile.course = courseInput.value.trim();
+            saveState();
+            showToast("Perfil atualizado com sucesso!");
+        }
+
+
+        // ==========================================
+        // MODALS RENDER & HANDLERS
+        // ==========================================
+        function renderModalContent() {
+            return `
+                <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4 overflow-y-auto">
+                    <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full border border-pastel-border shadow-2xl relative my-auto max-h-[90vh] overflow-y-auto">
+                        <button onclick="closeModal()" class="absolute top-6 right-6 text-pastel-subtext hover:text-pastel-darktext">
+                            <i class="fa-solid fa-xmark text-lg"></i>
+                        </button>
+                        ${getModalInnerHtml()}
+                    </div>
+                </div>
+            `;
+        }
+
+        function getModalInnerHtml() {
+            switch (currentModal) {
+                case 'mobile_menu':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-base text-pastel-darktext mb-4">Navegação</h3>
+                            <div class="space-y-1">
+                                ${navItems.map(item => `
+                                    <button onclick="state.activeTab = '${item.id}'; closeModal();" class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl text-sm font-medium ${state.activeTab === item.id ? 'bg-pastel-pink text-pastel-darktext font-semibold' : 'text-pastel-subtext hover:bg-pastel-cream'}">
+                                        <i class="fa-solid ${item.icon} w-5 text-center"></i>
+                                        <span>${item.label}</span>
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+
+                case 'create_simulado':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Registrar Novo Simulado</h3>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Nome do Simulado</label>
+                                <input type="text" id="m_sim_name" placeholder="Ex: 1º Simulado ENEM 2026" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Instituição / Banca</label>
+                                    <input type="text" id="m_sim_inst" placeholder="Ex: SAS / Bernoulli" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Vestibular</label>
+                                    <input type="text" id="m_sim_vest" placeholder="Ex: ENEM" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Data</label>
+                                    <input type="date" id="m_sim_date" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Total de Questões</label>
+                                    <input type="number" id="m_sim_total" value="90" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                            </div>
+                            <button onclick="submitCreateSimulado()" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Salvar Simulado</button>
+                        </div>
+                    `;
+
+                case 'simulado_result':
+                    const sim = state.simulados.find(s => s.id === modalData);
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Resultado: ${sim ? sim.name : ''}</h3>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Quantidade de Acertos</label>
+                                <input type="number" id="m_res_acertos" value="${sim && sim.result ? sim.result.acertos : ''}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Quantidade de Erros</label>
+                                <input type="number" id="m_res_erros" value="${sim && sim.result ? sim.result.erros : ''}" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <button onclick="submitSimuladoResult('${modalData}')" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Salvar Resultado</button>
+                        </div>
+                    `;
+
+                case 'create_question':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Adicionar Questão</h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Número / Identificador</label>
+                                    <input type="text" id="m_q_num" placeholder="Ex: 15" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Matéria</label>
+                                    <input type="text" id="m_q_mat" placeholder="Ex: Matemática" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Conteúdo</label>
+                                <input type="text" id="m_q_cont" placeholder="Ex: Funções Afins" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Resultado</label>
+                                    <select id="m_q_status" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                        <option value="acertei">Acertei</option>
+                                        <option value="errei">Errei</option>
+                                        <option value="chutei_acertei">Chutei e acertei</option>
+                                        <option value="chutei_errei">Chutei e errei</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Dificuldade</label>
+                                    <select id="m_q_diff" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                        <option value="Fácil">Fácil</option>
+                                        <option value="Média">Média</option>
+                                        <option value="Difícil">Difícil</option>
+                                        <option value="Muito difícil">Muito difícil</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Motivo do erro (se errou)</label>
+                                <input type="text" id="m_q_reason" placeholder="Ex: Falta de atenção / Não sabia fórmula" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <button onclick="submitCreateQuestion()" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Salvar Questão</button>
+                        </div>
+                    `;
+
+                case 'add_materia':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Adicionar Matéria</h3>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Nome da Matéria</label>
+                                <input type="text" id="m_mat_name" placeholder="Ex: Biologia" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <button onclick="submitAddMateria()" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Adicionar Matéria</button>
+                        </div>
+                    `;
+
+                case 'add_conteudo':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Adicionar Conteúdo em "${modalData}"</h3>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Nome do Conteúdo</label>
+                                <input type="text" id="m_cont_name" placeholder="Ex: Genética Mendeliana" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <button onclick="submitAddConteudo('${modalData}')" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Adicionar Conteúdo</button>
+                        </div>
+                    `;
+
+                case 'active_correction':
+                    const qObj = state.questions.find(q => q.id === modalData);
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Correção Ativa • Questão #${qObj ? qObj.num : ''}</h3>
+                            <p class="text-xs text-pastel-subtext">Reconstrua seu raciocínio passo a passo.</p>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">O que você deveria ter entendido?</label>
+                                <textarea id="ac_concept" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph" rows="2">${qObj && qObj.correctConcept ? qObj.correctConcept : ''}</textarea>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">O que vai fazer para não errar novamente?</label>
+                                <textarea id="ac_action" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph" rows="2">${qObj && qObj.actionPlan ? qObj.actionPlan : ''}</textarea>
+                            </div>
+                            <button onclick="submitActiveCorrection('${modalData}')" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Salvar Correção</button>
+                        </div>
+                    `;
+
+                case 'create_plan_task':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Nova Tarefa no Plano</h3>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Descrição da Tarefa</label>
+                                <input type="text" id="m_plan_task" placeholder="Ex: Resolver 20 questões de Matemática" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Dia / Período</label>
+                                <input type="text" id="m_plan_day" placeholder="Ex: Segunda-feira" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                            </div>
+                            <button onclick="submitCreatePlanTask()" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Adicionar Tarefa</button>
+                        </div>
+                    `;
+
+                case 'create_journal':
+                    return `
+                        <div class="space-y-4">
+                            <h3 class="font-bold text-lg text-pastel-darktext">Novo Registro no Diário</h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Data</label>
+                                    <input type="date" id="m_j_date" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-pastel-darktext mb-1">Horas de Estudo</label>
+                                    <input type="number" id="m_j_hours" value="4" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Produtividade</label>
+                                <select id="m_j_prod" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph">
+                                    <option value="Alta">Alta 🚀</option>
+                                    <option value="Média">Média ⭐️</option>
+                                    <option value="Baixa">Baixa 💤</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-pastel-darktext mb-1">Observações / Aprendizados</label>
+                                <textarea id="m_j_notes" class="w-full px-4 py-2.5 rounded-xl border border-pastel-border text-xs bg-pastel-softgraph" rows="3" placeholder="O que estudou hoje..."></textarea>
+                            </div>
+                            <button onclick="submitCreateJournal()" class="w-full py-3 bg-pastel-pink hover:bg-pastel-rose text-pastel-darktext font-semibold text-xs rounded-2xl transition mt-2">Salvar Registro</button>
+                        </div>
+                    `;
+
+                default:
+                    return `<p>Modal não encontrado.</p>`;
+            }
+        }
+
+        function submitCreateSimulado() {
+            const name = document.getElementById('m_sim_name').value.trim();
+            const institution = document.getElementById('m_sim_inst').value.trim();
+            const vestibular = document.getElementById('m_sim_vest').value.trim();
+            const date = document.getElementById('m_sim_date').value;
+            const totalQuestions = parseInt(document.getElementById('m_sim_total').value) || 90;
+
+            if (!name) {
+                showToast("Dê um nome para o simulado.", "error");
+                return;
+            }
+
+            state.simulados.push({
+                id: 'sim_' + Date.now(),
+                name,
+                institution: institution || 'Geral',
+                vestibular: vestibular || state.profile.exams[0] || 'ENEM',
+                date,
+                totalQuestions,
+                result: null
+            });
+            closeModal();
+            saveState();
+            showToast("Simulado criado com sucesso!");
+        }
+
+        function submitSimuladoResult(id) {
+            const acertos = parseInt(document.getElementById('m_res_acertos').value) || 0;
+            const erros = parseInt(document.getElementById('m_res_erros').value) || 0;
+            const sim = state.simulados.find(s => s.id === id);
+            if (sim) {
+                sim.result = { acertos, erros };
+                closeModal();
+                saveState();
+                showToast("Resultado registrado com sucesso!");
+            }
+        }
+
+        function submitCreateQuestion() {
+            const num = document.getElementById('m_q_num').value.trim() || '1';
+            const materia = document.getElementById('m_q_mat').value.trim() || 'Matéria geral';
+            const conteudo = document.getElementById('m_q_cont').value.trim() || 'Conteúdo geral';
+            const status = document.getElementById('m_q_status').value;
+            const difficulty = document.getElementById('m_q_diff').value;
+            const errorReason = document.getElementById('m_q_reason').value.trim();
+
+            state.questions.push({
+                id: 'q_' + Date.now(),
+                num,
+                materia,
+                conteudo,
+                status,
+                difficulty,
+                errorReasons: errorReason ? [errorReason] : []
+            });
+            closeModal();
+            saveState();
+            showToast("Questão cadastrada com sucesso!");
+        }
+
+        function submitAddMateria() {
+            const matName = document.getElementById('m_mat_name').value.trim();
+            if (!matName) {
+                showToast("Digite o nome da matéria.", "error");
+                return;
+            }
+            if (!state.knowledge[matName]) {
+                state.knowledge[matName] = {};
+            }
+            closeModal();
+            saveState();
+            showToast("Matéria adicionada com sucesso!");
+        }
+
+        function submitAddConteudo(mat) {
+            const contName = document.getElementById('m_cont_name').value.trim();
+            if (!contName) {
+                showToast("Digite o nome do conteúdo.", "error");
+                return;
+            }
+            if (!state.knowledge[mat]) state.knowledge[mat] = {};
+            state.knowledge[mat][contName] = 0; // Default level 0
+            closeModal();
+            saveState();
+            showToast("Conteúdo adicionado com sucesso!");
+        }
+
+        function submitActiveCorrection(id) {
+            const q = state.questions.find(item => item.id === id);
+            if (q) {
+                q.correctConcept = document.getElementById('ac_concept').value.trim();
+                q.actionPlan = document.getElementById('ac_action').value.trim();
+                closeModal();
+                saveState();
+                showToast("Correção ativa salva com sucesso!");
+            }
+        }
+
+        function submitCreatePlanTask() {
+            const task = document.getElementById('m_plan_task').value.trim();
+            const day = document.getElementById('m_plan_day').value.trim() || 'Hoje';
+            if (!task) {
+                showToast("Digite a tarefa.", "error");
+                return;
+            }
+            state.studyPlan.push({
+                id: 'plan_' + Date.now(),
+                task,
+                day,
+                completed: false
+            });
+            closeModal();
+            saveState();
+            showToast("Tarefa adicionada ao plano!");
+        }
+
+        function submitCreateJournal() {
+            const date = document.getElementById('m_j_date').value || new Date().toISOString().slice(0,10);
+            const hours = parseFloat(document.getElementById('m_j_hours').value) || 0;
+            const productivity = document.getElementById('m_j_prod').value;
+            const notes = document.getElementById('m_j_notes').value.trim();
+
+            state.journal.push({
+                id: 'jour_' + Date.now(),
+                date,
+                hours,
+                productivity,
+                notes
+            });
+            closeModal();
+            saveState();
+            showToast("Registro adicionado ao diário!");
+        }
+
+        // Initial application boot on window load
+        window.onload = function() {
+            render();
+        };
+    </script>
+</body>
+</html>
